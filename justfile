@@ -40,18 +40,23 @@ build:
         -Wno-unused-const-variable -Wno-unused-function \
         "$@" -DLOCAL_JUDGE -I.
 
-    standard_headers() {
-        awk '/^#include </ { print; next } { exit }' "$1"
+    compile() {
+        "$CXX" "$@" "$FILE" -o "$binary"
     }
 
     if [ "$PCH" != 1 ] || [ ! -f "$FILE" ]; then
-        exec "$CXX" "$@" "$FILE" -o "$binary"
+        compile "$@"
+        exit
     fi
 
     # Only preload headers that this solution would include first.
+    standard_headers() {
+        awk '/^#include </ { print; next } { exit }' "$1"
+    }
     headers=$(standard_headers "$template")
     if [ -z "$headers" ] || [ "$(standard_headers "$FILE")" != "$headers" ]; then
-        exec "$CXX" "$@" "$FILE" -o "$binary"
+        compile "$@"
+        exit
     fi
 
     compiler=$(command -v "$CXX")
@@ -59,7 +64,7 @@ build:
     case "$version" in
         *clang*) pch_name=headers.pch ;;
         *"Free Software Foundation"*) pch_name=headers.hpp.gch ;;
-        *) exec "$compiler" "$@" "$FILE" -o "$binary" ;;
+        *) compile "$@"; exit ;;
     esac
 
     key=$(
@@ -84,28 +89,25 @@ build:
         mv -f "$work/$pch_name" "$pch"
     }
 
-    compile() {
+    compile_cached() {
         if [ "$pch_name" = headers.pch ]; then
-            "$compiler" "$@" -include-pch "$pch" "$FILE" -o "$binary"
+            compile "$@" -include-pch "$pch"
         else
-            "$compiler" "$@" -Werror=invalid-pch -include "$header" "$FILE" -o "$binary"
+            compile "$@" -Werror=invalid-pch -include "$header"
         fi
     }
 
     if [ ! -f "$pch" ]; then
         precompile "$@"
     fi
-    if compile "$@" 2>"$work/diagnostics"; then
-        cat "$work/diagnostics" >&2
+    status=0
+    compile_cached "$@" 2>"$work/diagnostics" || status=$?
+    if [ "$status" -ne 0 ] && grep -Eq 'fatal error:.*(precompiled header|PCH file)|\[-Werror=invalid-pch\]' "$work/diagnostics"; then
+        precompile "$@"
+        compile_cached "$@"
     else
-        status=$?
-        if grep -Eq 'fatal error:.*(precompiled header|PCH file)|\[-Werror=invalid-pch\]' "$work/diagnostics"; then
-            precompile "$@"
-            compile "$@"
-        else
-            cat "$work/diagnostics" >&2
-            exit "$status"
-        fi
+        cat "$work/diagnostics" >&2
+        exit "$status"
     fi
 
 # Run with io/input.txt and write io/output.txt.
@@ -177,7 +179,7 @@ reset:
         printf '%s already exists. Run just FORCE=1 reset to overwrite it.\n' "$FILE" >&2
         exit 1
     else
-        (set -C; cat "$template" > "$FILE")
+        (set -C; cat < "$template" > "$FILE")
     fi
     printf 'Created %s from %s\n' "$FILE" "$template"
 
