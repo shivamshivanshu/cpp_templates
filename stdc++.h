@@ -6,7 +6,6 @@
 #include <cctype>
 #include <cerrno>
 #include <cfloat>
-#include <ciso646>
 #include <climits>
 #include <clocale>
 #include <cmath>
@@ -96,6 +95,8 @@
 #include <span>
 
 // C++23 headers
+#if __cplusplus > 202002L && __has_include(<print>)
 #include <print>
+#endif
 
 #endif

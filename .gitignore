@@ -31,4 +31,5 @@ compile_flags.txt
 # Regenerated each run
 io/output.txt
 io/input.txt
+io/samples/
 main.cpp

@@ -4,8 +4,6 @@ CompileFlags:
     - -std=c++23
     - -DLOCAL_JUDGE
     - -I.
-    - -include
-    - stdc++.h
     - -Wall
     - -Wextra
     - -Wshadow

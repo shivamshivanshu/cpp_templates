@@ -1,53 +1,68 @@
 # Competitive Programming Templates
 
-Personal C++ competitive-programming workspace. Clone, then:
+Single-file C++ starter for Codeforces, AtCoder, and other online judges.
+Install [Just](https://just.systems/man/en/), then run:
 
 ```sh
-make reset      # create main.cpp from the template (it is gitignored)
-make run        # build and run
+just reset      # Create main.cpp from templates/template.cpp
+just run        # Build and run with io/input.txt
+just test       # Run every .in/.out pair under io/samples/
+just check      # Compile and link with GCC in submission mode
 ```
 
-`main.cpp` and `io/input.txt` are gitignored (per-problem scratch); the
-tracked source of truth lives in `templates/template.cpp`.
+Use `just FORCE=1 reset` to replace an existing solution. `main.cpp` and
+the scratch files under `io/` are gitignored. To work on several problems,
+use separate files with `just FILE=b.cpp reset`.
 
-## Layout
+## Commands
 
-```
-main.cpp              # scratch file you edit per problem (gitignored)
-templates/
-  template.cpp        # pristine base template (source of truth)
-stdc++.h              # local precompiled-header source (libc++ has no <bits/stdc++.h>)
-io/
-  input.txt           # stdin  (read under LOCAL_JUDGE; gitignored)
-  output.txt          # stdout (written under LOCAL_JUDGE; gitignored)
-Makefile
-.clangd               # editor (clangd) config, kept in sync with the Makefile
-```
+| Command | Action |
+| --- | --- |
+| `just` or `just build` | Fast local build with `-O0`, warnings, and debug logging |
+| `just run` | Read `io/input.txt` and write `io/output.txt` |
+| `just test` | Compare sample output with `diff -u` |
+| `just release` | Build the optimized binary with debug logging disabled |
+| `just check` | Verify a GCC submission build |
+| `just reset` | Create a fresh solution |
+| `just clean` | Remove the binary and debug symbols |
+| `just clean-all` | Also remove any old precompiled header |
 
-`main.cpp` includes `stdc++.h` when compiled locally (the `LOCAL_JUDGE` macro,
-defined by the Makefile) and falls back to `<bits/stdc++.h>` on online judges.
-
-## Usage
+`just --list` shows the recipes. Pass overrides before the recipe name:
 
 ```sh
-make            # build main.cpp (warnings + ASan/UBSan + _GLIBCXX_DEBUG)
-make run        # build, then run ./a using io/input.txt -> io/output.txt
-make release    # optimized build, no sanitizers (closest to the judge)
-make reset      # overwrite main.cpp with templates/template.cpp
-make clean      # remove the binary
-make clean_all  # remove the binary and the precompiled header
+just FILE=b.cpp INPUT=io/b.txt OUTPUT=io/b-output.txt run
+just FILE=b.cpp SAMPLES=io/samples/b test
+just SANITIZE=1 test
+just CXX=/usr/bin/clang++ build
+just GCC=g++-15 check
 ```
 
-Override the source file or compiler from the command line:
+`SANITIZE=1` adds debug symbols, ASan/UBSan, and standard library checks
+to `build`, `run`, or `test`.
 
-```sh
-make FILE=b.cpp run
-make CXX=g++-14
-```
+## Template
 
-## Requirements
+- Leave the test-count input commented for a single-case problem. Uncomment
+  it when the first input value is the number of cases.
+- `inp` reads scalars, pairs, and pre-sized nested containers. It returns
+  `false` if extraction fails and stops at the first failure.
+- `print` writes the values as space-separated tokens. `dbg` shows their
+  structure on stderr in debug builds. For example, a vector of pairs prints
+  as `1 2 3 4` and appears in the debug log as `[(1, 2), (3, 4)]`.
+- `isPrime` uses trial division. `power(base, exponent, modulus)` requires a
+  nonnegative exponent and positive modulus. `inv(value, modulus)` requires
+  a modulus greater than one and returns an empty optional when no inverse
+  exists.
+- Copy the generated solution directly to the judge. For older solutions
+  copied from previous templates, remove any local `freopen` calls before
+  using `just test`.
 
-- **macOS:** Homebrew LLVM (`brew install llvm`) — auto-detected. Falls back to `clang++`.
-- **Linux:** `g++` (default) or any `clang++`/`g++` via `make CXX=...`.
+## Compilers
 
-A C++23-capable compiler is required (the template uses concepts, `<print>`, etc.).
+On macOS, Just selects Homebrew LLVM when available and falls back to
+`clang++`. On Linux, it defaults to `g++`. `CXX` selects the local compiler
+and `GCC` selects the compiler for `just check`. The default language mode
+is C++23. The template also builds with `just STD=c++20 build`.
+
+`stdc++.h` is a compatibility header for older solutions on macOS. New
+solutions include their own standard headers.
