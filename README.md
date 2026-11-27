@@ -25,7 +25,7 @@ use separate files with `just FILE=b.cpp reset`.
 | `just check` | Verify a GCC submission build |
 | `just reset` | Create a fresh solution |
 | `just clean` | Remove the binary and debug symbols |
-| `just clean-all` | Also remove any old precompiled header |
+| `just clean-all` | Also clear the local precompiled header cache |
 
 `just --list` shows the recipes. Pass overrides before the recipe name:
 
@@ -39,6 +39,12 @@ just GCC=g++-15 check
 
 `SANITIZE=1` adds debug symbols, ASan/UBSan, and standard library checks
 to `build`, `run`, or `test`.
+
+Local Clang and GCC builds reuse precompiled headers under `.cache/pch/`
+when the solution starts with the template's standard includes. The first
+build for a compiler and flag combination creates its cache entry. Use
+`just PCH=0 test` to bypass it. Release and submission checks compile the
+standalone source directly.
 
 ## Template
 

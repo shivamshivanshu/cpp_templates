@@ -9,6 +9,7 @@ SAMPLES := "io/samples"
 STD := "c++23"
 FORCE := "0"
 SANITIZE := "0"
+PCH := "1"
 
 template := "templates/template.cpp"
 binary := absolute_path(OUT)
@@ -25,7 +26,7 @@ GCC := if os() == "macos" { ```
     done
     ``` } else { "g++" }
 
-# Build at -O0 with warnings. Set SANITIZE=1 for extra runtime checks.
+# Build at -O0 with warnings and a local PCH when usable.
 [script]
 build:
     set --
@@ -34,10 +35,78 @@ build:
             -D_LIBCPP_HARDENING_MODE=_LIBCPP_HARDENING_MODE_DEBUG \
             -fsanitize=address,undefined -fno-sanitize-recover=all -fstack-protector
     fi
-    "$CXX" "-std=$STD" -O0 -Wall -Wextra -pedantic -Wshadow -Wformat=2 -Wfloat-equal \
+    set -- "-std=$STD" -O0 -Wall -Wextra -pedantic -Wshadow -Wformat=2 -Wfloat-equal \
         -Wconversion -Wshift-overflow -Wcast-qual -Wcast-align \
         -Wno-unused-const-variable -Wno-unused-function \
-        "$@" -DLOCAL_JUDGE -I. "$FILE" -o "$binary"
+        "$@" -DLOCAL_JUDGE -I.
+
+    standard_headers() {
+        awk '/^#include </ { print; next } { exit }' "$1"
+    }
+
+    if [ "$PCH" != 1 ] || [ ! -f "$FILE" ]; then
+        exec "$CXX" "$@" "$FILE" -o "$binary"
+    fi
+
+    # Only preload headers that this solution would include first.
+    headers=$(standard_headers "$template")
+    if [ -z "$headers" ] || [ "$(standard_headers "$FILE")" != "$headers" ]; then
+        exec "$CXX" "$@" "$FILE" -o "$binary"
+    fi
+
+    compiler=$(command -v "$CXX")
+    version=$(LC_ALL=C "$compiler" --version)
+    case "$version" in
+        *clang*) pch_name=headers.pch ;;
+        *"Free Software Foundation"*) pch_name=headers.hpp.gch ;;
+        *) exec "$compiler" "$@" "$FILE" -o "$binary" ;;
+    esac
+
+    key=$(
+        printf '%s\n' "$compiler" "$version" "$headers" "$@" \
+            "${SDKROOT-}" "${MACOSX_DEPLOYMENT_TARGET-}" "${CPATH-}" "${CPLUS_INCLUDE_PATH-}" \
+            "${GCC_EXEC_PREFIX-}" "${COMPILER_PATH-}" | cksum
+    )
+    cache=".cache/pch/${key% *}-${key#* }"
+    header="$cache/headers.hpp"
+    pch="$cache/$pch_name"
+    mkdir -p "$cache"
+    work=$(mktemp -d "$cache/.build.XXXXXX")
+    trap 'rm -rf "$work"' 0
+
+    if [ ! -f "$header" ]; then
+        printf '%s\n' "$headers" > "$work/headers.hpp"
+        ln "$work/headers.hpp" "$header" 2>/dev/null || test -f "$header"
+    fi
+
+    precompile() {
+        "$compiler" "$@" -x c++-header "$header" -o "$work/$pch_name"
+        mv -f "$work/$pch_name" "$pch"
+    }
+
+    compile() {
+        if [ "$pch_name" = headers.pch ]; then
+            "$compiler" "$@" -include-pch "$pch" "$FILE" -o "$binary"
+        else
+            "$compiler" "$@" -Werror=invalid-pch -include "$header" "$FILE" -o "$binary"
+        fi
+    }
+
+    if [ ! -f "$pch" ]; then
+        precompile "$@"
+    fi
+    if compile "$@" 2>"$work/diagnostics"; then
+        cat "$work/diagnostics" >&2
+    else
+        status=$?
+        if grep -Eq 'fatal error:.*(precompiled header|PCH file)|\[-Werror=invalid-pch\]' "$work/diagnostics"; then
+            precompile "$@"
+            compile "$@"
+        else
+            cat "$work/diagnostics" >&2
+            exit "$status"
+        fi
+    fi
 
 # Run with io/input.txt and write io/output.txt.
 [script]
@@ -118,6 +187,7 @@ clean:
     rm -f "$binary"
     rm -rf "$binary.dSYM"
 
-# Also remove the old precompiled header.
+# Also clear the precompiled header cache.
 clean-all: clean
+    rm -rf .cache/pch
     rm -f stdc++.h.pch
